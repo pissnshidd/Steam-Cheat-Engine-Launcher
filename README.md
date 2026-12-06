@@ -6,7 +6,7 @@ Launch an existing Cheat Engine installation from Bottles into the Proton prefix
 
 - Detects running Steam Proton games and launches Cheat Engine in the selected game’s prefix.
 
-- Finds existing Cheat Engine installations across neighboring Bottles prefixes and lets you choose the EXE variant.
+- Finds existing Cheat Engine installations across neighboring Wine/Proton prefixes and lets you choose the EXE variant. The optional default-folder scan covers Bottles, Heroic, and Lutris, including Flatpak layouts.
 
 - Requires Protontricks (`protontricks-launch`), but does not need Protonhax.
 
@@ -30,7 +30,7 @@ Launch an existing Cheat Engine installation from Bottles into the Proton prefix
 
 - `protontricks-launch` available on the desktop session's PATH.
 
-- A Bottles installation of Cheat Engine and a running Windows game under Steam Proton. If Steam normally launches a native Linux build, open the game's Properties → Compatibility, force a Proton runner, and restart the game.
+- An existing Cheat Engine installation in a Wine/Proton prefix and a running Windows game under Steam Proton. If Steam normally launches a native Linux build, open the game's Properties → Compatibility, force a Proton runner, and restart the game.
 
 ## Install for your user
 
@@ -41,6 +41,8 @@ Run the installer on your Linux desktop. No `sudo` is needed. The installer find
 ```
 
 Search for **Steam Cheat Engine Launcher** in your application menu. You can also start it directly with `"$HOME/.local/bin/steam-cheat-engine" --gui`. In **Config**, set your **Cheat Engine Wine/Proton prefixes folder** and, optionally, your cheat tables folder. Start the Windows game, return to **Launch**, refresh the game list if needed, and select the installation and EXE variant.
+
+To add the usual locations automatically, enable **Detect default Bottles, Heroic, and Lutris prefixes (including Flatpak)** in **Config**. This checks regular bottles and managed `umu/prefixes` under Bottles' native and Flatpak data directories, standalone UMU's `~/Games/umu`, Heroic's `~/Games/Heroic/Prefixes`, Lutris' `~/Games` and the default Wine prefix, plus known Flatpak app-data layouts. It adds to your manually configured folder; you can also leave that field blank. For custom locations, use the manual field because detection does not scan the whole drive.
 
 If terminal launches work but the menu launch cannot find Protontricks, check that `protontricks-launch` is on your graphical session's PATH, not just on a PATH configured by your interactive shell. Without installing, you can preview a launch with `python3 steam-cheat-engine.py /path/to/prefixes --dry-run` while the game is running.
 
