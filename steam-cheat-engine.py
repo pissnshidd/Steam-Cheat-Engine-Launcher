@@ -49,19 +49,61 @@ def prefix_root(path: Path) -> Path:
     raise ValueError('Supply the directory containing the Bottles prefixes, or a path inside a prefix.')
 
 
+def prefix_copies(prefix: Path):
+    drive = prefix / 'drive_c'
+    for parent in (drive / 'Program Files', drive / 'Program Files (x86)'):
+        if not parent.is_dir():
+            continue
+        for install in parent.iterdir():
+            if install.is_dir() and CE_DIR.fullmatch(install.name):
+                yield from (exe for exe in install.iterdir()
+                            if CE_EXE.fullmatch(exe.name) and exe.is_file())
+
+
+def copy_sort_key(exe):
+    return exe.parent.name.casefold(), exe.name.casefold(), str(exe)
+
+
 def copies(root: Path) -> list[Path]:
+    return sorted((exe for prefix in root.iterdir() for exe in prefix_copies(prefix)), key=copy_sort_key)
+
+
+def default_copies():
+    home = Path.home()
+    data_home = Path(os.environ.get('XDG_DATA_HOME', ''))
+    if not data_home.is_absolute():
+        data_home = home / '.local/share'
+    flatpak = home / '.var/app'
+    bottles_data = data_home / 'bottles'
+    bottles_flatpak_data = flatpak / 'com.usebottles.bottles/data/bottles'
+    heroic = home / 'Games/Heroic/Prefixes'
+    heroic_data = flatpak / 'com.heroicgameslauncher.hgl/data/heroic/Prefixes'
+    lutris_data = flatpak / 'net.lutris.Lutris/data/lutris'
+    roots = (
+        bottles_data / 'bottles', bottles_flatpak_data / 'bottles',
+        bottles_data / 'umu/prefixes', bottles_flatpak_data / 'umu/prefixes',
+        home / 'Games/umu',
+        heroic, heroic / 'default', heroic / 'shared',
+        heroic_data, heroic_data / 'default', heroic_data / 'shared',
+        home / 'Games', home / 'Games/Lutris',
+        lutris_data / 'prefixes', lutris_data / 'games',
+    )
+    candidates = {home / '.wine'}
+    for root in roots:
+        candidates.add(root)
+        try:
+            candidates.update(child for child in root.iterdir() if child.is_dir())
+        except OSError:
+            continue
+    # Check common wrapper names without descending into games or Wine drives.
     matches = []
-    for prefix in root.iterdir():
-        drive = prefix / 'drive_c'
-        for parent in (drive / 'Program Files', drive / 'Program Files (x86)'):
-            if not parent.is_dir():
+    for candidate in candidates:
+        for prefix in (candidate, candidate / 'pfx', candidate / 'prefix'):
+            try:
+                matches.extend(prefix_copies(prefix))
+            except OSError:
                 continue
-            for install in parent.iterdir():
-                if not install.is_dir() or not CE_DIR.fullmatch(install.name):
-                    continue
-                matches.extend(exe for exe in install.iterdir()
-                               if CE_EXE.fullmatch(exe.name) and exe.is_file())
-    return sorted(matches, key=lambda p: (p.parent.name.casefold(), p.name.casefold(), str(p)))
+    return sorted(matches, key=copy_sort_key)
 
 
 def live_games(proc: Path = Path('/proc')) -> list[Game]:
@@ -225,14 +267,17 @@ def build_window(window, bottles_path=None, *, appid=None, debug=False):
         value = saved.get(key)
         return Path(value) if isinstance(value, str) and value else None
 
-    path = tk.StringVar(master=window, value=str(bottles_path or saved_path('bottles_path') or
-                                              (default if default.is_dir() else '')))
+    initial_path = bottles_path or saved_path('bottles_path')
+    if initial_path is None and 'bottles_path' not in saved and default.is_dir():
+        initial_path = default
+    path = tk.StringVar(master=window, value=str(initial_path or ''))
     tables = tk.StringVar(master=window, value=str(saved_path('tables_folder') or ''))
+    detect_defaults = tk.BooleanVar(master=window, value=saved.get('detect_default_prefixes') is True)
     debug_on = tk.BooleanVar(master=window, value=debug or saved.get('debug') is True)
     status = tk.StringVar(master=window)
     games, installs, variants = [], [], []
     executables_by_install = {}
-    scanned_path = None
+    scanned_sources = None
     window.title('Steam Cheat Engine Launcher')
     data_home = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share')
     for icon_path in (
@@ -296,6 +341,7 @@ def build_window(window, bottles_path=None, *, appid=None, debug=False):
         saved['bottles_path'] = os.path.abspath(os.path.expanduser(value)) if value else ''
         value = tables.get().strip()
         saved['tables_folder'] = os.path.abspath(os.path.expanduser(value)) if value else ''
+        saved['detect_default_prefixes'] = detect_defaults.get()
         saved['debug'] = debug_on.get()
         if game_picker.current() >= 0:
             saved['game'] = game_key(games[game_picker.current()])
@@ -313,8 +359,9 @@ def build_window(window, bottles_path=None, *, appid=None, debug=False):
         window.destroy()
 
     def refresh():
-        nonlocal scanned_path
-        scanned_path = path.get().strip()
+        nonlocal scanned_sources
+        scanned_sources = path.get().strip(), detect_defaults.get()
+        manual_path, scan_defaults = scanned_sources
         previous_game = game_key(games[game_picker.current()]) if game_picker.current() >= 0 else saved.get('game')
         previous_install = installs[copy_picker.current()] if copy_picker.current() >= 0 else saved_path('installation')
         previous_exe = variants[variant_picker.current()] if variant_picker.current() >= 0 else saved_path('variant')
@@ -330,20 +377,33 @@ def build_window(window, bottles_path=None, *, appid=None, debug=False):
         set_choices(game_picker, games, [game_label(g) for g in games], selected_game)
         executables_by_install.clear()
         installs.clear()
-        labels = []
-        if scanned_path:
+        manual_root = None
+        found = []
+        if manual_path:
             try:
-                root = prefix_root(Path(scanned_path))
-                for exe in copies(root):
-                    executables_by_install.setdefault(exe.parent, []).append(exe)
-                installs[:] = sorted(executables_by_install, key=lambda p: (p.name.casefold(), str(p)))
-                labels = [f'{install.name} — {install.parent.relative_to(root)}' for install in installs]
-                if not installs:
-                    errors.append('No Cheat Engine copies found. Check the Cheat Engine Wine/Proton prefixes folder in Config.')
+                manual_root = prefix_root(Path(manual_path))
+                found.extend(copies(manual_root))
             except (OSError, ValueError) as exc:
                 errors.append(str(exc))
-        else:
-            errors.append('Choose your Cheat Engine Wine/Proton prefixes folder in Config.')
+        if scan_defaults:
+            found.extend(default_copies())
+        seen = set()
+        for exe in found:
+            try:
+                key = exe.parent.resolve(), exe.name
+            except (OSError, RuntimeError):
+                continue
+            if key not in seen:
+                seen.add(key)
+                executables_by_install.setdefault(exe.parent, []).append(exe)
+        installs[:] = sorted(executables_by_install, key=lambda p: (p.name.casefold(), str(p)))
+        labels = [f'{install.name} — ' + str(install.parent.relative_to(manual_root)
+                  if manual_root is not None and install.is_relative_to(manual_root) else install.parent)
+                  for install in installs]
+        if not installs and (manual_path or scan_defaults):
+            errors.append('No Cheat Engine copies found. Check the prefix locations in Config.')
+        elif not installs:
+            errors.append('Choose a prefixes folder or enable default prefix detection in Config.')
         set_choices(copy_picker, installs, labels, previous_install)
         refresh_variants(previous_exe)
         status.set(' '.join(errors) or 'Select a running game, a Cheat Engine installation, and an EXE variant.')
@@ -354,7 +414,7 @@ def build_window(window, bottles_path=None, *, appid=None, debug=False):
             path.set(selected)
 
     def refresh_paths():
-        if path.get().strip() != scanned_path and not refresh_button.instate(['disabled']):
+        if (path.get().strip(), detect_defaults.get()) != scanned_sources and not refresh_button.instate(['disabled']):
             refresh()
 
     def save_paths():
@@ -444,8 +504,10 @@ def build_window(window, bottles_path=None, *, appid=None, debug=False):
     tables_entry = ttk.Entry(config_panel, name='tables', textvariable=tables)
     tables_entry.grid(row=3, column=0, sticky='ew')
     ttk.Button(config_panel, text='Browse…', command=browse_tables).grid(row=3, column=1, padx=(8, 0), sticky='ew')
+    ttk.Checkbutton(config_panel, text='Detect default Bottles, Heroic, and Lutris prefixes (including Flatpak)',
+                    variable=detect_defaults).grid(row=4, column=0, columnspan=2, pady=(10, 0), sticky='w')
     ttk.Button(config_panel, name='save', text='Save Paths', command=save_paths).grid(
-        row=4, column=0, pady=(14, 0), sticky='w')
+        row=5, column=0, pady=(14, 0), sticky='w')
     for field in (entry, tables_entry):
         field.bind('<Return>', lambda _: save_paths())
     tabs.bind('<<NotebookTabChanged>>', lambda _: refresh_paths() if tabs.select() == str(panel) else None)
