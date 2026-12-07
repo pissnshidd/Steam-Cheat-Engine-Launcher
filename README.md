@@ -26,13 +26,24 @@ Launch an existing Cheat Engine installation from Bottles into the Proton prefix
 
 ## Requirements
 
-- Python 3.9 or newer; Python Tk support for the GUI (`tk` on Arch/CachyOS).
+- For the ZIP or source checkout: Python 3.9 or newer and Python Tk support for the GUI (`tk` on Arch/CachyOS). The AppImage bundles Python and Tk.
 
 - `protontricks-launch` available on the desktop session's PATH.
 
 - An existing Cheat Engine installation in a Wine/Proton prefix and a running Windows game under Steam Proton. If Steam normally launches a native Linux build, open the game's Properties → Compatibility, force a Proton runner, and restart the game.
 
-## Install for your user
+## Run the AppImage
+
+Download the x86_64 AppImage from Releases, make it executable, and run it:
+
+```sh
+chmod +x steam-cheat-engine_*_x86_64.AppImage
+./steam-cheat-engine_v0.1.0_x86_64.AppImage
+```
+
+If FUSE is unavailable, prefix the launch command with `APPIMAGE_EXTRACT_AND_RUN=1`. The AppImage still needs host Protontricks and may not run on older Linux distributions. It uses the same saved settings as the installed launcher.
+
+## Install for your user (ZIP or source)
 
 Run the installer on your Linux desktop. No `sudo` is needed. The installer finds the Python script and icon next to itself, so you can run it from any working directory by passing its path. The installed copy is independent of the source directory.
 
@@ -73,6 +84,10 @@ If you configured a cheat tables folder, the launcher may have created two symbo
 - `.steam-cheat-engine/tables`
 
 Do not follow the links when deleting them or delete the real tables directory. Removing the launcher does not require deleting a Steam prefix or uninstalling Protontricks.
+
+## Build the AppImage
+
+On a matching x86_64 or aarch64 host, install Python 3.12+ with Tkinter and venv, and put [appimagetool](https://github.com/AppImage/appimagetool/releases) on PATH. Run `./build-appimage.sh` from a source checkout. Set `VERSION` to override the filename version or `APPIMAGETOOL` to select an absolute tool path. The build may download PyInstaller and the AppImage runtime. For distributing to older Linux systems, build on an older glibc baseline.
 
 ## License and credits
 

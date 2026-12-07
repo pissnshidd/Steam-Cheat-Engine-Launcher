@@ -216,6 +216,13 @@ def start_launcher(command, game, exe, debug, *, output=None, report=None, table
         favorite = add_tables_favorite(game, tables_folder)
         report(f'Cheat tables folder available at {favorite}\n')
     env = os.environ.copy()
+    # PyInstaller prepends its bundled libraries; Protontricks needs the host ones.
+    if getattr(sys, 'frozen', False):
+        original = env.pop('LD_LIBRARY_PATH_ORIG', None)
+        if original is None:
+            env.pop('LD_LIBRARY_PATH', None)
+        else:
+            env['LD_LIBRARY_PATH'] = original
     for key in ('WINEPREFIX', 'WINE', 'WINESERVER', 'PROTON_VERSION', 'STEAM_RUNTIME'):
         env.pop(key, None)
     env['STEAM_COMPAT_DATA_PATH'] = str(game.compatdata)
